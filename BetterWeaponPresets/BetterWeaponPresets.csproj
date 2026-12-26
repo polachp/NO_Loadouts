@@ -5,7 +5,7 @@
     <!-- BepInEx.PluginInfoProps: AssemblyName is the plugin GUID (and config file name), Product the plugin name. -->
     <AssemblyName>BetterWeaponPresets</AssemblyName>
     <Product>Better Weapon Presets</Product>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <RootNamespace>BetterWeaponPresets</RootNamespace>
     <LangVersion>latest</LangVersion>
     <DebugType>none</DebugType>
