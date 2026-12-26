@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -26,7 +27,7 @@ namespace BetterWeaponPresets
         // Section of the last flown loadout. The name comes from older versions and must stay.
         internal const string LASTFLOWN = "DEFAULT";
 
-        // Marks the game's default loadout as active. Not a section, and brackets cannot be in a preset name.
+        // Marks the game's default loadout as active. Not a section, and brackets cannot be in a loadout name.
         internal const string GAMEDEFAULT = "[Default]";
 
         private void Awake()
@@ -37,18 +38,39 @@ namespace BetterWeaponPresets
             // Before the first Bind, which creates the new file.
             TakeOverOldConfig(Config);
 
-            Enabled = Config.Bind(
-                "General",
-                "Enabled",
-                true,
-                "Enable / disable the mod."
-            );
+            Enabled = BindEnabled(Config);
 
             new Harmony(MyPluginInfo.PLUGIN_GUID).PatchAll();
         }
 
+        // Up to 1.2.0 the switch was General / Enabled. Its value is taken over and the old key removed.
+        internal static ConfigEntry<bool> BindEnabled(ConfigFile config)
+        {
+            // One save at the end, so that the file never has the old key removed and the new one not set.
+            config.SaveOnConfigSet = false;
+
+            ConfigEntry<bool> old = config.Bind("General", "Enabled", true);
+            config.Remove(old.Definition);
+
+            ConfigEntry<bool> enabled = config.Bind(
+                "Loadouts",
+                "Show the LOADOUTS window",
+                true,
+                "Shows the LOADOUTS window in the aircraft selection menu, where you save and load the weapons, fuel and livery of each aircraft; when off, the game behaves as without the mod."
+            );
+
+            // True is the default, also when there is no old key.
+            if (!old.Value)
+                enabled.Value = false;
+
+            config.SaveOnConfigSet = true;
+            config.Save();
+
+            return enabled;
+        }
+
         // The mod was called NO_Loadouts up to 1.1.0.
-        // An error stops the mod on purpose: with an empty new file the old presets would never be taken over.
+        // An error stops the mod on purpose: with an empty new file the old loadouts would never be taken over.
         internal static void TakeOverOldConfig(ConfigFile config)
         {
             string oldPath = Path.Combine(Path.GetDirectoryName(config.ConfigFilePath), "NO_Loadouts.cfg");
@@ -59,7 +81,7 @@ namespace BetterWeaponPresets
             File.Copy(oldPath, config.ConfigFilePath);
             config.Reload();
 
-            Log.LogInfo($"Took over the presets from {oldPath}");
+            Log.LogInfo($"Took over the loadouts from {oldPath}");
         }
 
         private void OnGUI()
@@ -111,8 +133,12 @@ namespace BetterWeaponPresets
             Weapons.SequenceEqual(other.Weapons);
     }
 
+    // "Preset" in the code is a saved loadout. Texts for the player say "loadout".
     internal static class PresetIO
     {
+        // The Configuration Manager (F1) must not list the saved loadouts.
+        private static readonly ConfigDescription Hidden = new("", null, new BrowsableAttribute(false));
+
         // State of the open menu: the aircraft, the highlighted preset,
         // the loadout right after the last load or save, and the loadout now.
         internal static AircraftDefinition LoadedDef;
@@ -159,7 +185,7 @@ namespace BetterWeaponPresets
             cfg.SaveOnConfigSet = false;
             try
             {
-                return cfg.Bind(section, key, def);
+                return cfg.Bind(section, key, def, Hidden);
             }
             finally
             {
@@ -185,7 +211,7 @@ namespace BetterWeaponPresets
             cfg.SaveOnConfigSet = false;
             try
             {
-                cfg.Bind(section, key, def).Value = value;
+                cfg.Bind(section, key, def, Hidden).Value = value;
             }
             finally
             {
@@ -364,7 +390,7 @@ namespace BetterWeaponPresets
             Select(def, preset);
             MarkLoaded(menu, def);
 
-            Plugin.Log.LogInfo($"[Presets] Loaded {preset}:{def.unitName}");
+            Plugin.Log.LogInfo($"[Loadouts] Loaded {preset}:{def.unitName}");
         }
 
         internal static void SavePreset(AircraftSelectionMenu menu, AircraftDefinition def, string preset)
@@ -374,7 +400,7 @@ namespace BetterWeaponPresets
             Select(def, preset);
             MarkLoaded(menu, def);
 
-            Plugin.Log.LogInfo($"[Presets] Saved {preset}:{def.unitName}");
+            Plugin.Log.LogInfo($"[Loadouts] Saved {preset}:{def.unitName}");
         }
 
         internal static void Undo(AircraftSelectionMenu menu, AircraftDefinition def)
@@ -423,7 +449,7 @@ namespace BetterWeaponPresets
             else if (Active == to)
                 _loaded = Read(def, to); // Overwritten: the aircraft now differs from it.
 
-            Plugin.Log.LogInfo($"[Presets] Renamed {from} to {to}:{def.unitName}");
+            Plugin.Log.LogInfo($"[Loadouts] Renamed {from} to {to}:{def.unitName}");
         }
 
         private static void Select(AircraftDefinition def, string preset)
@@ -483,7 +509,7 @@ namespace BetterWeaponPresets
                         if (resolved != null)
                         {
                             Plugin.Log.LogInfo(
-                                $"[Presets] Resolved unrestricted weapon '{key}' globally."
+                                $"[Loadouts] Resolved unrestricted weapon '{key}' globally."
                             );
                         }
                     }
@@ -494,7 +520,7 @@ namespace BetterWeaponPresets
                         sets[i].weaponOptions.Add(resolved);
 
                         Plugin.Log.LogInfo(
-                            $"[Presets] Injected unrestricted weapon '{resolved.jsonKey}' into hardpoint {i}."
+                            $"[Loadouts] Injected unrestricted weapon '{resolved.jsonKey}' into hardpoint {i}."
                         );
                     }
                 }
@@ -701,7 +727,7 @@ namespace BetterWeaponPresets
             PresetIO.MarkLoaded(menu, def);
             PresetMenuUI.Attach(menu);
 
-            Plugin.Log.LogInfo($"[Presets] Loaded {PresetIO.Active}:{def.unitName}");
+            Plugin.Log.LogInfo($"[Loadouts] Loaded {PresetIO.Active}:{def.unitName}");
         }
     }
 
@@ -748,12 +774,12 @@ namespace BetterWeaponPresets
                 try
                 {
                     PresetIO.Write(def, Plugin.LASTFLOWN, data);
-                    Plugin.Log.LogInfo($"[Presets] Saved last flown:{def.unitName}");
+                    Plugin.Log.LogInfo($"[Loadouts] Saved last flown:{def.unitName}");
                 }
                 catch (Exception e)
                 {
                     // A failed save must not keep the menu open after the spawn.
-                    Plugin.Log.LogError($"[Presets] Failed to save last flown: {e}");
+                    Plugin.Log.LogError($"[Loadouts] Failed to save last flown: {e}");
                 }
             }
 
@@ -1070,7 +1096,7 @@ namespace BetterWeaponPresets
                     PresetIO.DeletePreset(def, preset);
                     PresetIO.LoadPreset(menu, def, Plugin.LASTFLOWN);
 
-                    Plugin.Log.LogInfo($"[Presets] Deleted {preset}:{def.unitName}");
+                    Plugin.Log.LogInfo($"[Loadouts] Deleted {preset}:{def.unitName}");
                 };
             }
 
